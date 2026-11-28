@@ -20,6 +20,14 @@
 :root[data-theme=kas]{--bg:#0d0d1c;--card:#16162b;--tx:#ecebff;--mut:#9a98c4;--bd:#26264a;--pri:#8b8cff;--pri2:#6366f1;--sh:0 4px 20px rgba(0,0,0,.4)}}
 .rt{display:flex;align-items:center;gap:10px;flex-shrink:0}
 .lock{border:0;background:var(--card);color:var(--pri);font:inherit;font-size:12.5px;font-weight:700;padding:7px 11px;border-radius:99px;box-shadow:var(--sh);cursor:pointer}
+.dr{display:grid;grid-template-columns:minmax(64px,1.3fr) repeat(4,1fr);gap:6px;align-items:center;padding:4px 0}
+.dr b{font-weight:600;font-size:14px;overflow:hidden;text-overflow:ellipsis}
+.dr.dh span,.dr.ds span{text-align:center;font-size:12px;color:var(--mut);font-weight:600}
+.dr.ds{border-top:1px solid var(--bd);margin-top:6px;padding-top:10px}.dr.ds b{font-size:12px;color:var(--mut)}.dr.ds span.ok{color:var(--green)}
+.dc{height:36px;border-radius:11px;border:1.5px dashed var(--bd);background:transparent;font-size:17px;padding:0;cursor:pointer;transition:transform .45s cubic-bezier(.34,1.56,.64,1),background .2s}
+.dc:active{transform:scale(.9);transition-duration:.1s}
+.dc.on{border-style:solid;border-color:transparent}.dc.cash{background:color-mix(in srgb,var(--green) 22%,transparent)}.dc.digital{background:color-mix(in srgb,#2563eb 22%,transparent)}
+.viewer .dc{cursor:default}
 .lock.on{background:var(--pri);color:#fff}
 .viewer .fab,.viewer .it .eb,.viewer .swd,.viewer [data-a=openPeriod],.viewer [data-a=renamePeriod],.viewer [data-a=openBal],.viewer [data-a=undoPeriod],.viewer [data-a=editStart]{display:none!important}
 .viewer .it{cursor:default}
@@ -321,7 +329,7 @@ const group = (list, fn) => { const m = {}; list.forEach(e => { const k = fn(e);
 /* ---------- state ---------- */
 let view = 'loading';
 let ui = { tab:'home', viewIdx:0, recap:'day', filter:'', q:'', detail:true, exT:new Set(), exI:new Set(), exK:new Set(), warnedTier:-1, more:false, anim:false, animNow:false, animUntil:0, loginShown:false, loginUser: localStorage.getItem('lastUser')||'', err:'' };
-let state = { name:'', uid:'', periods:[], periodNames:[], types:[], expenses:[], pending:false, balances:{}, balanceLog:[], balanceOn:true, admin:false, docExists:true, tiers:{}, icons:{} };
+let state = { name:'', uid:'', periods:[], periodNames:[], types:[], expenses:[], pending:false, balances:{}, balanceLog:[], balanceOn:true, admin:false, dues:{}, docExists:true, tiers:{}, icons:{} };
 let form = null;
 let unsubs = [];
 let db, auth;
@@ -641,6 +649,7 @@ function balHTML(){
   let h = `<div class="hero"><small>Total saldo</small><div class="big" data-ck="bal" data-count="${tot}">${rp(tot)}</div>
     <small>Berkurang otomatis setiap pengeluaran, bertambah saat kamu menambah saldo.</small>
     <div class="two"><button data-a="openBal" data-mode="add">+ Tambah</button><button data-a="openBal" data-mode="set">✏️ Edit</button><button data-a="openBal" data-mode="move">⇄ Transfer</button></div></div>`;
+  h += duesHTML();
   h += `<div class="card"><h2>Saldo per metode</h2>${rows.map(([m,v])=>`<div class="rrow"><div class="h"><div><i class="dot" style="background:${METHODS[m]}"></i> ${m}<div>${v===null?'<span class="mut">Belum diisi</span>':`<b class="${v<0?'neg':''}">${rp(v)}</b>`}</div></div>
     <div><button class="eb" data-a="openBal" data-mode="add" data-m="${m}">+ Tambah</button> <button class="eb" data-a="openBal" data-mode="set" data-m="${m}">✏️ Edit</button></div></div></div>`).join('')}</div>`;
   const lg = state.balanceLog.slice(0,15);
@@ -652,6 +661,19 @@ function balHTML(){
   return h;
 }
 
+const DUES_MONTHS = ['Desember','Januari','Februari','Maret'];
+const DUES_NAMES = ['Rafie','Ulin','Yasir','Rifqi','Fikry','Emon','Yoga','Rifai','Amir'];
+const DUES_ICON = { Cash:'💵', Digital:'📱' };
+function duesHTML(){
+  const d = state.dues || {}, N = DUES_NAMES.length;
+  const head = DUES_MONTHS.map(m => `<span>${m.slice(0,3)}</span>`).join('');
+  const rows = DUES_NAMES.map(n => `<div class="dr"><b>${esc(n)}</b>${DUES_MONTHS.map(m => { const v = d[m+'-'+n] || ''; return `<button class="dc ${v?'on '+v.toLowerCase():''}" data-a="dueTap" data-k="${m}-${n}" aria-label="${esc(n)} ${m}: ${v||'belum bayar'}">${v?DUES_ICON[v]:''}</button>`; }).join('')}</div>`).join('');
+  const sums = DUES_MONTHS.map(m => { const c = DUES_NAMES.filter(n => d[m+'-'+n]).length; return `<span class="${c===N?'ok':''}">${c}/${N}</span>`; }).join('');
+  return `<div class="card"><h2>Iuran kas</h2>
+    <div class="dr dh"><b></b>${head}</div>${rows}
+    <div class="dr ds"><b>Sudah bayar</b>${sums}</div>
+    <div class="mut" style="margin-top:10px">💵 Cash · 📱 Digital · kosong = belum bayar${state.admin?'<br>Ketuk kotak untuk mengubah: Cash → Digital → kosong.':''}</div></div>`;
+}
 function balPreview(){
   const f = form, amt = parseInt(f.amount||'0',10)||0, show = v => v===null?'belum diisi':rp(v);
   if (f.mode==='move'){ const a = balOf(f.method), c = balOf(f.to);
@@ -989,6 +1011,12 @@ const A = {
     updateDoc(userRef(),{[`balances.${m}`]:{base,at:now},balanceLog:state.balanceLog}).catch(fail);
     closeSheet(); render();
   },
+  dueTap:d=>{
+    const cur = (state.dues||{})[d.k] || '', nx = cur==='' ? 'Cash' : cur==='Cash' ? 'Digital' : '';
+    state.dues = {...state.dues, [d.k]:nx}; render();
+    updateDoc(userRef(),{['dues.'+d.k]:nx}).catch(fail);
+    if (navigator.vibrate) navigator.vibrate(8);
+  },
   top:()=>{ window.scrollTo({top:0,behavior:REDUCE?'auto':'smooth'}); },
   mode:d=>{ const det = d.v==='detail'; if (ui.detail===det) return; ui.detail = det; try{ localStorage.setItem('detail',det?'1':'0'); }catch(e){} animate(); render(); },
   tierSheet:d=>{ form = {kind:'tier',type:d.v}; showSheet(); },
@@ -1093,7 +1121,7 @@ function addType(v,tier,emo){
   updateDoc(userRef(),up).catch(fail);
 }
 
-const WRITE = new Set(['openAdd','edit','saveExpense','delExp','swipeDel','openPeriod','savePeriod','undoPeriod','editStart','renamePeriod','saveRename','openBal','saveBal','bMode','bMethod','bTo','addType','addTypeS','delType','tierSheet','setIcon','setTier']);
+const WRITE = new Set(['openAdd','edit','saveExpense','delExp','swipeDel','openPeriod','savePeriod','undoPeriod','editStart','renamePeriod','saveRename','openBal','saveBal','bMode','bMethod','bTo','addType','addTypeS','delType','tierSheet','setIcon','setTier','dueTap']);
 document.addEventListener('keydown', e => { if (e.key==='Enter' && e.target && e.target.id==='aPw'){ e.preventDefault(); A.admLogin(); } });
 const app = $('app');
 document.addEventListener('click', e => {
@@ -1221,12 +1249,12 @@ else {
       state.docExists = snap.exists();
       if (!snap.metadata.fromCache) fromServer = true;
       if (!snap.exists()){
-        state.periods = [today()]; state.periodNames = ['']; state.types = DEFAULT_TYPES; state.balances = {}; state.balanceLog = []; state.icons = {};
+        state.periods = [today()]; state.periodNames = ['']; state.types = DEFAULT_TYPES; state.balances = {}; state.balanceLog = []; state.icons = {}; state.dues = {};
         loaded.u = true; ready(); ensureDoc(); return;
       }
       const d = snap.data();
       state.periods = [...d.periods].sort();
-      state.balances = d.balances || {}; state.balanceLog = d.balanceLog || []; state.icons = d.icons || {};
+      state.balances = d.balances || {}; state.balanceLog = d.balanceLog || []; state.icons = d.icons || {}; state.dues = d.dues || {};
       state.periodNames = state.periods.map((_,k)=>(Array.isArray(d.periodNames)&&d.periodNames[k])||'');
       state.types = d.types && d.types.length ? d.types : DEFAULT_TYPES;
       loaded.u = true; ready();
